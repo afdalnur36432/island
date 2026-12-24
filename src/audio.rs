@@ -50,17 +50,39 @@ impl Player {
         }
     }
 
-    /// Lanjut otomatis, lalu kembalikan (judul, baris lirik).
-    pub fn update(&mut self) -> (String, String) {
-        if !self.loaded() { return Default::default(); }
+    /// Lanjut otomatis; kembalikan (posisi, durasi) dalam milidetik.
+    pub fn update(&mut self) -> (u32, u32) {
+        if !self.loaded() { return (0, 0); }
         let pos: u32 = mci("status m position").parse().unwrap_or(0);
         if self.playing && pos + 300 >= self.len {
             if self.i + 1 < self.list.len() { self.skip(1) } else { self.playing = false }
         }
-        let title = std::path::Path::new(&self.list[self.i]).file_stem()
+        (pos, self.len)
+    }
+
+    pub fn seek(&mut self, f: f32) {
+        if !self.loaded() { return; }
+        let ms = (self.len as f32 * f.clamp(0.0, 0.99)) as u32;
+        mci(&format!("play m from {ms}"));
+        self.playing = true;
+    }
+
+    /// (artis, judul) dari nama file "Artis - Judul.mp3".
+    pub fn meta(&self) -> (String, String) {
+        let name = self.list.get(self.i).and_then(|p| std::path::Path::new(p).file_stem())
             .map(|s| s.to_string_lossy().into_owned()).unwrap_or_default();
-        let line = self.lyrics.iter().rev().find(|l| l.0 <= pos).map(|l| l.1.clone()).unwrap_or_default();
-        (title, line)
+        match name.split_once(" - ") {
+            Some((a, t)) => (a.into(), t.into()),
+            None => ("MP3".into(), name),
+        }
+    }
+
+    /// Baris lirik sebelumnya, sekarang, berikutnya.
+    pub fn lines(&self, pos: u32) -> [String; 3] {
+        let next = self.lyrics.iter().position(|l| l.0 > pos).unwrap_or(self.lyrics.len());
+        let get = |back: usize| next.checked_sub(back).and_then(|i| self.lyrics.get(i))
+            .map(|l| l.1.clone()).unwrap_or_default();
+        [get(2), get(1), get(0)]
     }
 }
 
