@@ -70,7 +70,7 @@ unsafe fn font(s: f32) -> HFONT {
 unsafe fn text(app: &App, s: &str, (l, t, r, b): (f32, f32, f32, f32), color: u32) {
     let mut rc = RECT { left: (l * app.scale) as i32, top: (t * app.scale) as i32,
         right: (r * app.scale) as i32, bottom: (b * app.scale) as i32 };
-    let v: Vec<u16> = s.encode_utf16().collect();
+        if s.is_empty() { return; } let v: Vec<u16> = s.encode_utf16().collect();
     SetTextColor(app.dc, color);
     DrawTextW(app.dc, v.as_ptr(), v.len() as i32, &mut rc,
         DT_CENTER | DT_VCENTER | DT_SINGLELINE | DT_END_ELLIPSIS | DT_NOPREFIX);
