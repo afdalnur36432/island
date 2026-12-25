@@ -10,6 +10,36 @@ use windows_sys::{w, Win32::{Foundation::*, Graphics::Gdi::*, System::LibraryLoa
 #[link(name = "kernel32")]
 extern "system" { fn GetLocalTime(t: *mut [u16; 8]); }
 
+#[repr(C)]
+struct Browse { owner: HWND, root: *const u8, name: *mut u16, title: *const u16, flags: u32,
+    callback: *const u8, param: isize, image: i32 }
+
+#[link(name = "shell32")]
+extern "system" {
+    fn SHBrowseForFolderW(b: *const Browse) -> *mut std::ffi::c_void;
+    fn SHGetPathFromIDListW(id: *const std::ffi::c_void, path: *mut u16) -> i32;
+}
+
+/// Pilih folder, ambil semua MP3 di dalamnya (urut nama).
+unsafe fn pick_folder() -> Vec<String> {
+    let (mut name, mut path) = ([0u16; 260], [0u16; 260]);
+    let title = wide("Pilih folder musik");
+    let b = Browse { owner: null_mut(), root: null(), name: name.as_mut_ptr(), title: title.as_ptr(),
+        flags: 0x41, callback: null(), param: 0, image: 0 };
+    let id = SHBrowseForFolderW(&b);
+    if id.is_null() { return Vec::new(); }
+    let ok = SHGetPathFromIDListW(id, path.as_mut_ptr()) != 0;
+    windows_sys::Win32::System::Com::CoTaskMemFree(id);
+    if !ok { return Vec::new(); }
+    let end = path.iter().position(|&c| c == 0).unwrap_or(0);
+    let Ok(dir) = std::fs::read_dir(String::from_utf16_lossy(&path[..end])) else { return Vec::new() };
+    let mut list: Vec<String> = dir.flatten().map(|e| e.path())
+        .filter(|p| p.extension().is_some_and(|x| x.eq_ignore_ascii_case("mp3")))
+        .map(|p| p.to_string_lossy().into_owned()).collect();
+    list.sort();
+    list
+}
+
 const W: f32 = 740.0;
 const H: f32 = 390.0;
 type Rc = [f32; 4]; // x, y, lebar, tinggi (piksel logis)
@@ -94,10 +124,10 @@ unsafe fn pick_files() -> Vec<String> {
 
 unsafe fn command(hwnd: HWND, id: u32) {
     // Dialog dibuka tanpa meminjam state supaya timer tetap jalan.
-    let files = if id == 1 { pick_files() } else { Vec::new() };
+    let files = match id { 1 => pick_files(), 11 => pick_folder(), _ => Vec::new() };
     APP.with(|a| if let Some(app) = a.borrow_mut().as_mut() {
         match id {
-            1 => if !files.is_empty() { app.player.load(files); app.tab = 0; },
+            1 | 11 => if !files.is_empty() { app.player.load(files); app.tab = 0; },
             2 => { app.tab = 1; app.open = true; }
             3 => { save_notes(app); DestroyWindow(hwnd); }
             4 => app.tab = 0,
@@ -113,7 +143,7 @@ unsafe fn command(hwnd: HWND, id: u32) {
 
 unsafe fn menu(hwnd: HWND) {
     let m = CreatePopupMenu();
-    for (id, name) in [(1, "Buka MP3..."), (2, "Catatan"), (3, "Keluar")] {
+    for (id, name) in [(11, "Buka folder..."), (1, "Buka MP3..."), (2, "Catatan"), (3, "Keluar")] {
         AppendMenuW(m, MF_STRING, id, wide(name).as_ptr());
     }
     let mut c = POINT { x: 0, y: 0 };
@@ -252,10 +282,10 @@ unsafe fn tick(hwnd: HWND, app: &mut App) {
                     ui.text(lyrics[2].clone(), [x, t + 218.0, wide_w, 24.0], 0x9AA5A0, 0);
                 }
             }
-            let dx = W / 2.0 - 116.0;
+            let dx = W / 2.0 - 143.0;
             let dy = t + ch - 62.0;
-            ui.rect([dx, dy, 232.0, 48.0], 18.0, 0x171A19);
-            for (i, (g, id)) in [("\u{E8D6}", 4), ("\u{E70F}", 2), ("\u{E8E5}", 1), ("\u{E711}", 3)].into_iter().enumerate() {
+            ui.rect([dx, dy, 286.0, 48.0], 18.0, 0x171A19);
+            for (i, (g, id)) in [("\u{E8D6}", 4), ("\u{E70F}", 2), ("\u{E8B7}", 11), ("\u{E8E5}", 1), ("\u{E711}", 3)].into_iter().enumerate() {
                 let b = [dx + 8.0 + i as f32 * 55.0, dy + 5.0, 50.0, 38.0];
                 let active = (id == 4 && app.tab == 0) || (id == 2 && app.tab == 1);
                 if active { ui.rect(b, 13.0, 0xE8ECEA); }
